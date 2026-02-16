@@ -2,7 +2,7 @@ import Navbar from '../components/Navbar';
 
 const Home = () => {
   return (
-    <div className='min-h-screen p-8 space-y-12'>
+    <div className='min-h-screen p-4 space-y-12'>
       <Navbar />
 
       <div className='text-center mt-20'>

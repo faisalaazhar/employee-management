@@ -1,28 +1,34 @@
-import { useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { signInWithEmailAndPassword } from 'firebase/auth';
 import { auth } from '../firebase/firebase';
 import { useNavigate } from 'react-router-dom';
+import { AuthContext } from '../context/AuthContext';
 
 const Login = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const navigate = useNavigate();
+  const { role, loading } = useContext(AuthContext);
 
   const handleLogin = async (e) => {
     e.preventDefault();
 
     try {
-      const userCredential = await signInWithEmailAndPassword(
-        auth,
-        email,
-        password
-      );
-
-      navigate('/');
+      await signInWithEmailAndPassword(auth, email, password);
     } catch (err) {
       alert('Invalid credentials');
     }
   };
+
+  useEffect(() => {
+    if (!loading && role) {
+      if (role === 'admin') {
+        navigate('/admin');
+      } else {
+        navigate('/employee');
+      }
+    }
+  }, [role, loading]);
 
   return (
     <div className='min-h-screen flex items-center justify-center p-8'>
