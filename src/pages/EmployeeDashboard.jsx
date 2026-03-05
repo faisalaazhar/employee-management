@@ -96,7 +96,38 @@ const EmployeeDashboard = () => {
 
   // ===== CLOCK IN =====
 
-  const handleClockIn = async () => {
+  const SHOP_LAT = 52.47105;
+  const SHOP_LNG = -1.861338;
+  const ALLOWED_RADIUS = 30; // meters
+
+  const getDistanceInMeters = (lat1, lon1, lat2, lon2) => {
+    const R = 6371e3;
+    const toRad = (value) => (value * Math.PI) / 180;
+
+    const φ1 = toRad(lat1);
+    const φ2 = toRad(lat2);
+    const Δφ = toRad(lat2 - lat1);
+    const Δλ = toRad(lon2 - lon1);
+
+    const a =
+      Math.sin(Δφ / 2) ** 2 +
+      Math.cos(φ1) * Math.cos(φ2) * Math.sin(Δλ / 2) ** 2;
+
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+
+    return R * c;
+  };
+
+  const formatDistance = (meters) => {
+    if (meters < 1000) {
+      return `${Math.round(meters)}m`;
+    } else {
+      const miles = meters / 1609.34;
+      return `${miles.toFixed(2)} mi`;
+    }
+  };
+
+  const handleClockInOld = async () => {
     if (!window.confirm('Are you sure you want to Clock In?')) return;
 
     const docRef = await addDoc(collection(db, 'shifts'), {
@@ -114,9 +145,78 @@ const EmployeeDashboard = () => {
     fetchShifts();
   };
 
+  const handleClockIn = async () => {
+    if (!window.confirm('Are you sure you want to Clock In?')) return;
+
+    if (!navigator.geolocation) {
+      alert('Geolocation is not supported by your browser.');
+      return;
+    }
+
+    navigator.geolocation.getCurrentPosition(
+      async (position) => {
+        try {
+          const userLat = position.coords.latitude;
+          const userLng = position.coords.longitude;
+
+          const distance = getDistanceInMeters(
+            userLat,
+            userLng,
+            SHOP_LAT,
+            SHOP_LNG,
+          );
+
+          if (distance > ALLOWED_RADIUS) {
+            alert(
+              `You are ${formatDistance(distance)} away from the shop.\nYou must be inside the shop to clock in.`,
+            );
+            return;
+          }
+
+          const docRef = await addDoc(collection(db, 'shifts'), {
+            userId: user.uid,
+            date: todayString,
+            clockIn: Timestamp.now(),
+            clockOut: null,
+            breakMinutes: 0,
+            totalMinutes: 0,
+            clockInLocation: {
+              lat: userLat,
+              lng: userLng,
+              distance: Math.round(distance),
+            },
+          });
+
+          showToast('Clock In Started Successfully!');
+          setHighlightId(docRef.id);
+          fetchShifts();
+        } catch (error) {
+          console.error('Clock In Error:', error);
+          alert('Something went wrong. Please try again.');
+        }
+      },
+      (error) => {
+        if (error.code === 1) {
+          alert('Location permission denied. Please enable location.');
+        } else if (error.code === 2) {
+          alert('Location unavailable. Try again.');
+        } else if (error.code === 3) {
+          alert('Location request timed out.');
+        } else {
+          alert('Unable to retrieve location.');
+        }
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 10000,
+        maximumAge: 0,
+      },
+    );
+  };
+
   // ===== CLOCK OUT =====
 
-  const handleClockOut = async () => {
+  const handleClockOutOld = async () => {
     if (!activeShift) return;
     if (!window.confirm('Are you sure you want to Clock Out?')) return;
 
@@ -138,6 +238,69 @@ const EmployeeDashboard = () => {
 
     setBreakMinutes('');
     fetchShifts();
+  };
+
+  const handleClockOut = async () => {
+    if (!activeShift) return;
+    if (!window.confirm('Are you sure you want to Clock Out?')) return;
+
+    if (!navigator.geolocation) {
+      alert('Geolocation not supported');
+      return;
+    }
+
+    navigator.geolocation.getCurrentPosition(
+      async (position) => {
+        const userLat = position.coords.latitude;
+        const userLng = position.coords.longitude;
+
+        const distance = getDistanceInMeters(
+          userLat,
+          userLng,
+          SHOP_LAT,
+          SHOP_LNG,
+        );
+
+        if (distance > ALLOWED_RADIUS) {
+          alert(
+            `You are ${Math.round(distance)}m away from shop. Clock out denied.`,
+          );
+          return;
+        }
+
+        const shiftRef = doc(db, 'shifts', activeShift.id);
+        const now = Timestamp.now();
+
+        const totalMinutesRaw =
+          (now.toDate() - activeShift.clockIn.toDate()) / (1000 * 60);
+
+        const netMinutes = Math.floor(
+          totalMinutesRaw - (Number(breakMinutes) || 0),
+        );
+
+        await updateDoc(shiftRef, {
+          clockOut: now,
+          breakMinutes: Number(breakMinutes) || 0,
+          totalMinutes: netMinutes > 0 ? netMinutes : 0,
+          clockOutLocation: {
+            lat: userLat,
+            lng: userLng,
+          },
+        });
+
+        setBreakMinutes('');
+        fetchShifts();
+        showToast('Clock Out Successful!');
+      },
+      () => {
+        alert('Location permission denied!');
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 10000,
+        maximumAge: 0,
+      },
+    );
   };
 
   const totalMonthMinutes = shifts.reduce(
